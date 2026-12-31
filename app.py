@@ -8,7 +8,7 @@ import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlparse, parse_qs
 
-from signalproof import load_signals, signal_hash, stats, verify_signal
+from signalproof import load_signals, stats, verify_onchain
 
 PORT = int(os.environ.get("PORT", "8080"))
 
@@ -57,8 +57,8 @@ async function load(){
 async function verify(i,tamper){
   const r = await (await fetch(`/api/verify?i=${i}&tamper=${tamper?1:0}`)).json();
   document.getElementById('v'+i).innerHTML = r.valid
-    ? ' <span class="ok">✓ VALID — matches on-chain hash</span>'
-    : ' <span class="bad">✗ INVALID — hash mismatch, tampering detected</span>';
+    ? ' <span class="ok">✓ VALID — matches hash memo read live from Horizon (ledger '+r.ledger+')</span>'
+    : r.error ? ' <span class="bad">⚠ Could not reach Horizon — try again</span>' : ' <span class="bad">✗ INVALID — does not match on-chain memo, tampering detected</span>';
 }
 load();
 </script></body></html>"""
@@ -93,12 +93,11 @@ class Handler(BaseHTTPRequestHandler):
             sig = dict(rec["signal"])
             if tamper:
                 sig["entry"] = sig["entry"] * 1.01  # quietly "improve" the entry
-            self._json({
-                "valid": verify_signal(sig, rec["anchor"]["hash"]),
-                "computed_hash": signal_hash(sig),
-                "anchored_hash": rec["anchor"]["hash"],
-                "tx_hash": rec["anchor"]["tx_hash"],
-            })
+            # Verify against the memo fetched live from Horizon, not the
+            # locally stored hash, so the demo cannot fake a pass.
+            result = verify_onchain(sig, rec["anchor"]["tx_hash"])
+            result["anchored_hash"] = result["onchain_hash"]
+            self._json(result)
         else:
             self.send_response(404)
             self.end_headers()

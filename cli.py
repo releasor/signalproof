@@ -11,7 +11,7 @@ import datetime
 import json
 import sys
 
-from signalproof import anchor_signal, load_signals, save_signals, stats, verify_signal
+from signalproof import anchor_signal, load_signals, save_signals, stats, verify_onchain
 
 
 def main():
@@ -31,7 +31,7 @@ def main():
     c.add_argument("--exit", type=float, required=True)
     c.add_argument("--pnl", type=float, required=True)
 
-    v = sub.add_parser("verify", help="recompute hash and compare with anchor")
+    v = sub.add_parser("verify", help="recompute hash and compare with the on-chain memo fetched from Horizon")
     v.add_argument("index", type=int)
 
     sub.add_parser("list", help="list signals + stats")
@@ -55,9 +55,10 @@ def main():
         print("closed:", json.dumps(signals[args.index], indent=2))
     elif args.cmd == "verify":
         rec = signals[args.index]
-        ok = verify_signal(rec["signal"], rec["anchor"]["hash"])
-        print("VALID" if ok else "INVALID", rec["anchor"]["tx_hash"])
-        sys.exit(0 if ok else 1)
+        result = verify_onchain(rec["signal"], rec["anchor"]["tx_hash"])
+        print(json.dumps(result, indent=2))
+        print("VALID" if result["valid"] else "INVALID")
+        sys.exit(0 if result["valid"] else 1)
     elif args.cmd == "list":
         print(json.dumps({"signals": signals, "stats": stats(signals)}, indent=2))
 

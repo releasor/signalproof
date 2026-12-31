@@ -6,6 +6,7 @@ full signal is revealed; anyone can recompute the hash and check it against
 the on-chain record, proving the signal existed before the outcome and was
 never edited.
 """
+import base64
 import hashlib
 import json
 import os
@@ -90,18 +91,69 @@ def verify_signal(signal: dict, expected_hash: str) -> bool:
     return signal_hash(signal) == expected_hash
 
 
-def fetch_onchain_memo(tx_hash: str) -> str | None:
-    """Read the hash memo back from Horizon; None if absent/unreachable."""
+def fetch_onchain_record(tx_hash: str) -> dict | None:
+    """Read the anchored hash back from Horizon (the chain, not local data).
+
+    Returns {"hash": <hex>, "ledger": int, "created_at": str} or None if the
+    transaction is absent, has no hash memo, or Horizon is unreachable.
+    Horizon returns hash memos base64-encoded; we decode to hex so it can be
+    compared directly with signal_hash().
+    """
     import urllib.request
 
     try:
-        with urllib.request.urlopen(f"{HORIZON}/transactions/{tx_hash}", timeout=15) as r:
+        req = urllib.request.Request(
+            f"{HORIZON}/transactions/{tx_hash}",
+            headers={"User-Agent": "SignalProof/1.1"},
+        )
+        with urllib.request.urlopen(req, timeout=15) as r:
             tx = json.load(r)
-        if tx.get("memo_type") == "hash":
-            return tx["memo"]  # base64-encoded 32 bytes
+        if tx.get("memo_type") == "hash" and tx.get("successful"):
+            return {
+                "hash": base64.b64decode(tx["memo"]).hex(),
+                "ledger": tx.get("ledger"),
+                "created_at": tx.get("created_at"),
+            }
     except Exception:
         return None
     return None
+
+
+def fetch_onchain_memo(tx_hash: str) -> str | None:
+    """Hex of the on-chain hash memo, or None (see fetch_onchain_record)."""
+    rec = fetch_onchain_record(tx_hash)
+    return rec["hash"] if rec else None
+
+
+def verify_onchain(signal: dict, tx_hash: str, fetcher=fetch_onchain_record) -> dict:
+    """Verify a revealed signal against the hash actually stored on Stellar.
+
+    Unlike verify_signal(), which compares against a locally stored hash,
+    this fetches the memo from Horizon, so a tampered local record cannot
+    fake a pass. `valid` is True only when the recomputed hash equals the
+    on-chain memo; `onchain` is None when Horizon could not be reached, in
+    which case `valid` is False and `error` explains why.
+    """
+    computed = signal_hash(signal)
+    onchain = fetcher(tx_hash)
+    if onchain is None:
+        return {
+            "valid": False,
+            "computed_hash": computed,
+            "onchain_hash": None,
+            "tx_hash": tx_hash,
+            "source": "horizon-testnet",
+            "error": "could not read hash memo from Horizon",
+        }
+    return {
+        "valid": computed == onchain["hash"],
+        "computed_hash": computed,
+        "onchain_hash": onchain["hash"],
+        "ledger": onchain.get("ledger"),
+        "anchored_at": onchain.get("created_at"),
+        "tx_hash": tx_hash,
+        "source": "horizon-testnet",
+    }
 
 
 def stats(signals: list) -> dict:

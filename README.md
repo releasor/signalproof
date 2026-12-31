@@ -20,7 +20,8 @@ Built for **Stellar Hacks: Full Orbit** (DoraHacks). Runs on Stellar **testnet**
 ```
 
 The demo page lists anchored signals with live stats, a **Verify original**
-button (hash recomputed server-side vs the anchored value), and a
+button (hash recomputed server-side and compared with the hash memo fetched
+live from Horizon — never against a locally stored copy), and a
 **Tamper entry price & verify** button that quietly "improves" the entry by 1%
 — verification immediately turns red. Every signal links to its Stellar
 testnet transaction on stellar.expert.
@@ -31,7 +32,7 @@ CLI:
 .venv/bin/python cli.py anchor --symbol BTC --side long --entry 47000 \
     --stop-loss 46788 --take-profit 47940 --score 85
 .venv/bin/python cli.py close 0 --exit 47500 --pnl 0.52
-.venv/bin/python cli.py verify 0     # VALID / INVALID
+.venv/bin/python cli.py verify 0     # fetches memo from Horizon; VALID / INVALID
 .venv/bin/python cli.py list
 .venv/bin/python test_signalproof.py # 5 tests, no pytest needed
 ```
@@ -89,13 +90,13 @@ x402 pay-per-signal unlocks are the natural next steps.
   marketplaces all have the same fake-track-record problem; SignalProof is
   the verification layer they lack.
 - **Code quality (20)** — small stdlib-only web app, typed core module,
-  deterministic hashing, 5 passing tests, no secrets in repo (anchor key is
+  deterministic hashing, 7 passing tests, no secrets in repo (anchor key is
   generated locally and gitignored).
 
 ## Project layout
 
 ```
-signalproof.py        core: hashing, anchoring, verification, stats
+signalproof.py        core: hashing, anchoring, on-chain (Horizon) verification, stats
 app.py                web demo (stdlib http.server, no framework)
 cli.py                anchor / close / verify / list
 seed_demo.py          anchors the 3 demo trades on testnet
